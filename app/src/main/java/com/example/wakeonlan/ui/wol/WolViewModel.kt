@@ -22,6 +22,9 @@ import com.example.wakeonlan.domain.WakeStatus
 import com.example.wakeonlan.domain.WolFailure
 import com.example.wakeonlan.domain.WolTarget
 import com.example.wakeonlan.domain.WolValidator
+import com.example.wakeonlan.network.AndroidLocalNetworkProvider
+import com.example.wakeonlan.network.LocalNetworkProvider
+import com.example.wakeonlan.network.NoOpLocalNetworkProvider
 import com.example.wakeonlan.network.ServerProbeRepository
 import com.example.wakeonlan.network.TcpServerProbeRepository
 import com.example.wakeonlan.network.UdpWolRepository
@@ -52,6 +55,7 @@ class WolViewModel(
     private val elapsedMsProvider: () -> Long = { System.nanoTime() / 1_000_000L },
     private val logRepo: ActivityLogRepository = NoOpActivityLogRepository,
     private val logIdProvider: () -> String = { UUID.randomUUID().toString() },
+    private val localNetworkProvider: LocalNetworkProvider = NoOpLocalNetworkProvider,
 ) : ViewModel() {
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
 
@@ -566,12 +570,21 @@ class WolViewModel(
                 },
                 onFailure = { err ->
                     val wakeError = mapError(err)
+                    val detail = err.cause
+                        ?.let { cause ->
+                            listOfNotNull(
+                                cause.javaClass.simpleName.takeIf { it.isNotBlank() },
+                                cause.message?.takeIf { it.isNotBlank() },
+                            ).joinToString(": ")
+                        }
+                        .orEmpty()
                     val logEntry = createLogEntry(
                         event = ActivityLogEvent.MagicPacketFailed(
                             targetName = wolTarget.name,
                             macAddress = wolTarget.macAddress,
                             broadcastIp = wolTarget.broadcastIp,
                             error = wakeError,
+                            detail = detail,
                         ),
                         timestamp = timestamp,
                     )
@@ -865,6 +878,11 @@ class WolViewModel(
         else -> WakeError.UNKNOWN
     }
 
+    override fun onCleared() {
+        localNetworkProvider.close()
+        super.onCleared()
+    }
+
     private object NoOpActivityLogRepository : ActivityLogRepository {
         override suspend fun loadLogs(): List<ActivityLogEntry> = emptyList()
         override suspend fun appendLog(entry: ActivityLogEntry): List<ActivityLogEntry> = emptyList()
@@ -881,11 +899,13 @@ class WolViewModel(
             val appContext = context.applicationContext
             return viewModelFactory {
                 initializer {
+                    val networkProvider = AndroidLocalNetworkProvider(appContext)
                     WolViewModel(
                         prefsRepo = TargetPreferencesRepository(appContext),
-                        wolRepo = UdpWolRepository(),
-                        probeRepo = TcpServerProbeRepository(),
+                        wolRepo = UdpWolRepository(networkProvider = networkProvider),
+                        probeRepo = TcpServerProbeRepository(networkProvider = networkProvider),
                         logRepo = JsonActivityLogRepository(appContext),
+                        localNetworkProvider = networkProvider,
                     )
                 }
             }

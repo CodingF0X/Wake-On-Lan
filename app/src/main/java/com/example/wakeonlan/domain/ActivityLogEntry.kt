@@ -21,6 +21,7 @@ sealed interface ActivityLogEvent {
         val macAddress: String,
         val broadcastIp: String,
         val error: WakeError,
+        val detail: String = "",
     ) : ActivityLogEvent
 
     data class BootVerificationStarted(

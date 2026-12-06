@@ -16,6 +16,11 @@ import java.net.SocketException
 
 class UdpWolRepository(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val networkProvider: LocalNetworkProvider = NoOpLocalNetworkProvider,
+    private val socketFactory: () -> DatagramSocket = { DatagramSocket() },
+    private val boundSocketFactory: (InetAddress) -> DatagramSocket = { localAddr ->
+        DatagramSocket(0, localAddr)
+    },
 ) : WolRepository {
 
     override suspend fun sendMagicPacket(target: WolTarget): Result<Unit> =
@@ -35,32 +40,69 @@ class UdpWolRepository(
                 }
 
                 val destination = InetAddress.getByAddress(ipBytes)
-                DatagramSocket().use { socket ->
-                    socket.broadcast = true
-                    val packet = DatagramPacket(payload, payload.size, destination, target.port)
-                    socket.send(packet)
+                val candidates = networkProvider.resolveUdpEndpoints(ipBytes) +
+                    LocalSocketEndpoint(label = "default")
+
+                var lastError: Throwable? = null
+                for (endpoint in candidates) {
+                    try {
+                        val socket = if (endpoint.localIpv4 != null) {
+                            boundSocketFactory(endpoint.localIpv4)
+                        } else {
+                            socketFactory()
+                        }
+                        socket.use { s ->
+                            s.broadcast = true
+                            endpoint.bindUdpSocket?.invoke(s)
+                            val packet = DatagramPacket(payload, payload.size, destination, target.port)
+                            s.send(packet)
+                        }
+                        return@withContext Result.success(Unit)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: SecurityException) {
+                        lastError = e
+                    } catch (e: IOException) {
+                        lastError = e
+                    }
                 }
-                Result.success(Unit)
+
+                Result.failure(mapSendFailure(lastError, ipBytes))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: WolFailure) {
                 Result.failure(e)
-            } catch (e: SecurityException) {
-                Result.failure(WolFailure.PermissionDenied("Network permission denied.", e))
-            } catch (_: NoRouteToHostException) {
-                Result.failure(WolFailure.NoNetwork("Network is unreachable."))
-            } catch (e: SocketException) {
-                val msg = e.message.orEmpty()
-                if (msg.contains("ENETUNREACH", ignoreCase = true) ||
-                    msg.contains("EHOSTUNREACH", ignoreCase = true) ||
-                    msg.contains("unreachable", ignoreCase = true)
-                ) {
-                    Result.failure(WolFailure.NoNetwork("Network is unreachable."))
-                } else {
-                    Result.failure(WolFailure.NetworkError("Failed to send UDP packet.", e))
-                }
-            } catch (e: IOException) {
-                Result.failure(WolFailure.NetworkError("Failed to send UDP packet.", e))
             }
         }
+
+    private fun mapSendFailure(error: Throwable?, destinationIpBytes: ByteArray): WolFailure {
+        if (error == null) {
+            return WolFailure.NetworkError("Failed to send UDP packet.")
+        }
+        return when (error) {
+            is SecurityException -> WolFailure.PermissionDenied("Network permission denied.", error)
+            is NoRouteToHostException -> WolFailure.NoNetwork("Network is unreachable.")
+            is SocketException -> {
+                val msg = error.message.orEmpty()
+                val isUnreachable = msg.contains("ENETUNREACH", ignoreCase = true) ||
+                    msg.contains("EHOSTUNREACH", ignoreCase = true) ||
+                    msg.contains("ENETDOWN", ignoreCase = true) ||
+                    msg.contains("unreachable", ignoreCase = true)
+                val isBlockedWithoutLocalNetwork = !networkProvider.hasLanOrVpnNetwork() &&
+                    Ipv4SubnetMatcher.isLocalOrBroadcast(destinationIpBytes) &&
+                    (
+                        msg.contains("EPERM", ignoreCase = true) ||
+                            msg.contains("EACCES", ignoreCase = true) ||
+                            msg.contains("EINVAL", ignoreCase = true)
+                        )
+                if (isUnreachable || isBlockedWithoutLocalNetwork) {
+                    WolFailure.NoNetwork("Network is unreachable.")
+                } else {
+                    WolFailure.NetworkError("Failed to send UDP packet.", error)
+                }
+            }
+            is IOException -> WolFailure.NetworkError("Failed to send UDP packet.", error)
+            else -> WolFailure.NetworkError("Failed to send UDP packet.", error)
+        }
+    }
 }

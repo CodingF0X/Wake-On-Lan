@@ -76,6 +76,9 @@ object OrgJsonActivityLogCodec : ActivityLogCodec {
                 put(KEY_MAC_ADDRESS, event.macAddress)
                 put(KEY_BROADCAST_IP, event.broadcastIp)
                 put(KEY_ERROR, event.error.name)
+                if (event.detail.isNotBlank()) {
+                    put(KEY_DETAIL, event.detail)
+                }
             }
 
             is ActivityLogEvent.BootVerificationStarted -> {
@@ -147,6 +150,7 @@ object OrgJsonActivityLogCodec : ActivityLogCodec {
                     macAddress = obj.optString(KEY_MAC_ADDRESS),
                     broadcastIp = obj.optString(KEY_BROADCAST_IP),
                     error = error,
+                    detail = obj.optString(KEY_DETAIL, ""),
                 )
             }
 
@@ -209,6 +213,7 @@ object OrgJsonActivityLogCodec : ActivityLogCodec {
     private const val KEY_BROADCAST_IP = "broadcastIp"
     private const val KEY_PORT = "port"
     private const val KEY_ERROR = "error"
+    private const val KEY_DETAIL = "detail"
     private const val KEY_SERVER_IP = "serverIp"
     private const val KEY_PROBE_PORT = "probePort"
     private const val KEY_TIMEOUT_SECONDS = "timeoutSeconds"

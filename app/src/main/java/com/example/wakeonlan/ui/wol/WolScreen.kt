@@ -558,7 +558,6 @@ private fun WolHomeScreen(
                                         SwipeableTargetCard(
                                             savedTarget = savedTarget,
                                             isSelected = isSelected,
-                                            showSelector = state.targets.size > 1,
                                             probeStatus = state.probeStatusFor(savedTarget.id),
                                             isRevealed = revealedTargetId == savedTarget.id,
                                             isPendingDelete = state.pendingDeleteTargetId == savedTarget.id,
@@ -669,7 +668,6 @@ private fun trySwapDraggedItem(
 private fun SwipeableTargetCard(
     savedTarget: SavedTarget,
     isSelected: Boolean,
-    showSelector: Boolean,
     probeStatus: ServerProbeStatus,
     isRevealed: Boolean,
     isPendingDelete: Boolean,
@@ -735,7 +733,6 @@ private fun SwipeableTargetCard(
         ServerTargetCard(
             savedTarget = savedTarget,
             isSelected = isSelected,
-            showSelector = showSelector,
             probeStatus = probeStatus,
             isDragging = isDragging,
             onSelectClick = onSelectClick,
@@ -819,7 +816,6 @@ private fun EmptyTargetsCard(modifier: Modifier = Modifier) {
 private fun ServerTargetCard(
     savedTarget: SavedTarget,
     isSelected: Boolean,
-    showSelector: Boolean,
     probeStatus: ServerProbeStatus,
     isDragging: Boolean,
     onSelectClick: () -> Unit,
@@ -828,10 +824,10 @@ private fun ServerTargetCard(
 ) {
     val borderColor = when {
         isDragging -> LightGreenPrimary
-        isSelected && showSelector -> MaterialTheme.colorScheme.primary
+        isSelected -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.outlineVariant
     }
-    val borderWidth = if (isDragging || (isSelected && showSelector)) 1.5.dp else 1.dp
+    val borderWidth = if (isDragging || isSelected) 1.5.dp else 1.dp
     val selectDescription = stringResource(R.string.cd_select_target)
 
     Surface(
@@ -853,15 +849,13 @@ private fun ServerTargetCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (showSelector) {
-                    RadioButton(
-                        selected = isSelected,
-                        onClick = onSelectClick,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .semantics { contentDescription = selectDescription },
-                    )
-                }
+                RadioButton(
+                    selected = isSelected,
+                    onClick = onSelectClick,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .semantics { contentDescription = selectDescription },
+                )
 
                 ServerDeviceGlyph(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -882,7 +876,7 @@ private fun ServerTargetCard(
             }
 
             Column(
-                modifier = Modifier.padding(start = if (showSelector) 72.dp else 38.dp),
+                modifier = Modifier.padding(start = 72.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(

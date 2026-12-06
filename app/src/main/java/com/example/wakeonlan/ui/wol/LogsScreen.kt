@@ -250,7 +250,11 @@ private fun ActivityLogEvent.toPresentation(): LogPresentation = when (this) {
             R.string.log_packet_failed_detail,
             macAddress,
             broadcastIp,
-            stringResource(error.toErrorMessageRes()),
+            if (detail.isNotBlank()) {
+                "${stringResource(error.toErrorMessageRes())} ($detail)"
+            } else {
+                stringResource(error.toErrorMessageRes())
+            },
         ),
         badgeBg = StatusOfflinePillBg,
         badgeText = StatusOfflineRed,
