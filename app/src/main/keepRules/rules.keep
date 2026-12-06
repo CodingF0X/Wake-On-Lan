@@ -1,12 +1,8 @@
-# Add project specific R8 rules here.
-# AGP will combine all keep rule files in src/main/keepRules to pass to R8
-#
-# For more details, see
-#   https://d.android.com/r/tools/r8/keep-rules
+# Project-specific R8 keep rules.
+# AGP automatically includes all .keep files in src/main/keepRules when optimization is enabled.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# JsonActivityLogRepository and TargetPreferencesRepository serialize using org.json with explicit
+# string keys (no reflection). Preserve enum constant names serialized via Enum.name in
+# activity_logs.json so R8 optimization/unboxing never alters persisted log values.
+-keepclassmembers enum com.example.wakeonlan.domain.WakeError { *; }
+-keepclassmembers enum com.example.wakeonlan.domain.TargetLogAction { *; }
