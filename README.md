@@ -10,11 +10,23 @@ An Android Jetpack Compose utility for waking servers on a local network or over
 - **UI**: Jetpack Compose + Material 3
 - **Language & Build**: Kotlin `2.2.10`, Android Gradle Plugin `9.5.3`, R8 release optimization enabled
 
+## Purpose and Usage:
+I developed this app because of the lack of open source WoL apps available on Google Play. The purpose of this app is to securly establish a connection and wake an edge device/server.
+
+### Usage
+1. Setup OpenVPN or WireGuard server on your router, and attach it to a DNS provided by the router vendor (e.g myDNS.tplinkdns.com).
+2. Export the **.ovpn** file from the router after establishing the OpenVPN server.
+3. Import this **.ovpn** file into the OpenVPN android app.
+4. Establish the connection (it has to be from a foreign network, otherwise OpenVPN won't connect).
+5. Go the the Wake-On-Lan app, and enter the target edge device details to wwake it up.
+
+**Important Note** When trying to wake up the target server while the phone is connected to the same LAN of the target server, then use the broadcast address **192.168.1.255** . Howver, when trying to wake up the target server from another network, then enter the exact ip address of the target in the broadcast field. For more details, refer to [TP-Link Router Limitation](#tp-link-router-limitation)
+
 ## Main Features
 
 ### 1. Wake-on-LAN Magic Packet Dispatch
-- **Standard 102-Byte Magic Packet**, which creates a 6-byte `0xFF` header followed by 16 repetitions of the target's 6-byte Ethernet MAC address.
-- **Broadcast UDP Transport**, sends the Magic Packet over UDP with `broadcast = true` on the target port (default UDP port `9`).
+- **Standard 102-Byte Magic Packet**, which creates a 6-byte `0xFF` header followed by 16 repetitions of the target's 6-byte Ethernet MAC adress.
+- **Broadcast UDP Transport**, sends the Magic Packet over UDP with `broadcast = true` on the targeet port (default UDP port `9`).
 - **Smart Network & VPN Routing** configured in place:
   - Tracks active Wi-Fi and Ethernet interfaces via `ConnectivityManager.NetworkCallback`.
   - Prioritizes subnet-matching LAN interfaces (`Network.bindSocket()`) which allowing LAN wake packets to succeed even when Cellular or a local VPN is active.
