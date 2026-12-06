@@ -1,6 +1,14 @@
 package com.example.wakeonlan.ui.wol
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -83,8 +91,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -185,11 +195,41 @@ private fun WolHomeScreen(
     onWakeClick: () -> Unit,
     onDismissStatus: () -> Unit,
 ) {
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var isErrorSnackbar by remember { mutableStateOf(value = false) }
     var revealedTargetId by remember { mutableStateOf<String?>(null) }
+    var hasPromptedLocalNetwork by remember { mutableStateOf(false) }
+    var pendingWakeAfterPermission by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
+    val settingsLabel = stringResource(R.string.action_settings)
+
+    val localNetworkPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { _ ->
+        if (pendingWakeAfterPermission) {
+            pendingWakeAfterPermission = false
+            onWakeClick()
+        }
+    }
+
+    val handleWakeClick = {
+        val needsLocalNetworkPermission =
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) &&
+                (ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.ACCESS_LOCAL_NETWORK,
+                ) != PackageManager.PERMISSION_GRANTED)
+
+        if (needsLocalNetworkPermission && !hasPromptedLocalNetwork) {
+            hasPromptedLocalNetwork = true
+            pendingWakeAfterPermission = true
+            localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        } else {
+            onWakeClick()
+        }
+    }
 
     BackHandler(enabled = drawerState.isOpen) {
         coroutineScope.launch { drawerState.close() }
@@ -238,15 +278,27 @@ private fun WolHomeScreen(
 
     LaunchedEffect(state.status, acknowledgementMessage) {
         val message = acknowledgementMessage ?: return@LaunchedEffect
-        isErrorSnackbar = state.status is WakeStatus.Error
+        val statusSnapshot = state.status
+        isErrorSnackbar = statusSnapshot is WakeStatus.Error
+        val needsSettingsAction =
+            (statusSnapshot as? WakeStatus.Error)?.error == WakeError.PERMISSION_DENIED
 
         val result = snackbarHostState.showSnackbar(
             message = message,
+            actionLabel = if (needsSettingsAction) settingsLabel else null,
             withDismissAction = true,
             duration = SnackbarDuration.Indefinite,
         )
-        if (result == SnackbarResult.Dismissed) {
-            onDismissStatus()
+        when (result) {
+            SnackbarResult.ActionPerformed -> {
+                val intent = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                onDismissStatus()
+            }
+            SnackbarResult.Dismissed -> onDismissStatus()
         }
     }
 
@@ -357,6 +409,7 @@ private fun WolHomeScreen(
                         snackbarData = data,
                         containerColor = containerColor,
                         contentColor = contentColor,
+                        actionContentColor = contentColor,
                         dismissActionContentColor = contentColor,
                     )
                 }
@@ -622,7 +675,7 @@ private fun WolHomeScreen(
                 PowerControlSection(
                     enabled = state.selectedTarget != null,
                     isSending = state.status is WakeStatus.Sending,
-                    onClick = onWakeClick,
+                    onClick = handleWakeClick,
                 )
             }
         }

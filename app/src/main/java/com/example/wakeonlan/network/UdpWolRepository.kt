@@ -40,8 +40,12 @@ class UdpWolRepository(
                 }
 
                 val destination = InetAddress.getByAddress(ipBytes)
-                val candidates = networkProvider.resolveUdpEndpoints(ipBytes) +
-                    LocalSocketEndpoint(label = "default")
+                val resolved = networkProvider.resolveUdpEndpoints(ipBytes)
+                val candidates = if (resolved.any { (it.localIpv4 == null) && (it.bindUdpSocket == null) }) {
+                    resolved
+                } else {
+                    resolved + LocalSocketEndpoint(label = "default")
+                }
 
                 var lastError: Throwable? = null
                 for (endpoint in candidates) {
@@ -84,6 +88,13 @@ class UdpWolRepository(
             is NoRouteToHostException -> WolFailure.NoNetwork("Network is unreachable.")
             is SocketException -> {
                 val msg = error.message.orEmpty()
+                val isPermissionBlocked = !networkProvider.hasLocalNetworkPermission() &&
+                    Ipv4SubnetMatcher.isLocalOrBroadcast(destinationIpBytes) &&
+                    (
+                        msg.contains("EPERM", ignoreCase = true) ||
+                            msg.contains("EACCES", ignoreCase = true) ||
+                            msg.contains("Operation not permitted", ignoreCase = true)
+                        )
                 val isUnreachable = msg.contains("ENETUNREACH", ignoreCase = true) ||
                     msg.contains("EHOSTUNREACH", ignoreCase = true) ||
                     msg.contains("ENETDOWN", ignoreCase = true) ||
@@ -95,10 +106,14 @@ class UdpWolRepository(
                             msg.contains("EACCES", ignoreCase = true) ||
                             msg.contains("EINVAL", ignoreCase = true)
                         )
-                if (isUnreachable || isBlockedWithoutLocalNetwork) {
-                    WolFailure.NoNetwork("Network is unreachable.")
-                } else {
-                    WolFailure.NetworkError("Failed to send UDP packet.", error)
+                when {
+                    isPermissionBlocked -> WolFailure.PermissionDenied(
+                        "Local network permission denied.",
+                        error,
+                    )
+                    isUnreachable || isBlockedWithoutLocalNetwork ->
+                        WolFailure.NoNetwork("Network is unreachable.")
+                    else -> WolFailure.NetworkError("Failed to send UDP packet.", error)
                 }
             }
             is IOException -> WolFailure.NetworkError("Failed to send UDP packet.", error)
