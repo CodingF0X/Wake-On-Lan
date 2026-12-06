@@ -8,6 +8,8 @@ import com.example.wakeonlan.domain.TargetStore
 import com.example.wakeonlan.domain.WolTarget
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
@@ -21,42 +23,45 @@ class TargetPreferencesRepository(
     private val prefs by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
+    private val mutex = Mutex()
 
     @Volatile
     private var cachedStore: TargetStore? = null
 
     override suspend fun loadStore(): TargetStore = withContext(ioDispatcher) {
-        cachedStore?.let { return@withContext it }
+        mutex.withLock {
+            cachedStore?.let { return@withLock it }
 
-        val rawJson = prefs.getString(KEY_TARGETS_JSON, null)
-        val targets = if (rawJson != null) {
-            parseTargetsJson(rawJson) ?: listOf(SavedTarget())
-        } else {
-            listOf(loadLegacyTarget())
+            val rawJson = prefs.getString(KEY_TARGETS_JSON, null)
+            val targets = if (rawJson != null) {
+                parseTargetsJson(rawJson) ?: listOf(SavedTarget())
+            } else {
+                listOf(loadLegacyTarget())
+            }
+
+            val savedSelectedId = prefs.getString(KEY_SELECTED_ID, null)
+            val validSelectedId = targets.firstOrNull { it.id == savedSelectedId }?.id
+                ?: targets.firstOrNull()?.id.orEmpty()
+
+            TargetStore(
+                targets = targets,
+                selectedTargetId = validSelectedId,
+            ).also { cachedStore = it }
         }
-
-        val savedSelectedId = prefs.getString(KEY_SELECTED_ID, null)
-        val validSelectedId = targets.firstOrNull { it.id == savedSelectedId }?.id
-            ?: targets.firstOrNull()?.id.orEmpty()
-
-        TargetStore(
-            targets = targets,
-            selectedTargetId = validSelectedId,
-        ).also { cachedStore = it }
     }
 
     override suspend fun saveStore(store: TargetStore) {
         val normalized = normalizeStore(store)
-        if (normalized == cachedStore) return
-
         withContext(ioDispatcher) {
-            if (normalized == cachedStore) return@withContext
-            val serializedTargets = serializeTargets(normalized.targets)
-            prefs.edit(commit = true) {
-                putString(KEY_TARGETS_JSON, serializedTargets)
-                putString(KEY_SELECTED_ID, normalized.selectedTargetId)
+            mutex.withLock {
+                if (normalized == cachedStore) return@withLock
+                val serializedTargets = serializeTargets(normalized.targets)
+                prefs.edit(commit = true) {
+                    putString(KEY_TARGETS_JSON, serializedTargets)
+                    putString(KEY_SELECTED_ID, normalized.selectedTargetId)
+                }
+                cachedStore = normalized
             }
-            cachedStore = normalized
         }
     }
 

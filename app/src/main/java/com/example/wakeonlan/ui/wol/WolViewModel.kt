@@ -60,7 +60,7 @@ class WolViewModel(
 
     private var hasUserMutatedStore = false
     private var hasUserClearedLogs = false
-    private var lastWakeAttemptAtMs: Long? = null
+    private val lastWakeAttemptMsByTarget = mutableMapOf<String, Long>()
     private var statusTimeoutJob: Job? = null
     private val probeJobs = mutableMapOf<String, Job>()
 
@@ -121,6 +121,8 @@ class WolViewModel(
             return
         }
         hasUserMutatedStore = true
+        statusTimeoutJob?.cancel()
+        statusTimeoutJob = null
         val logEntry = createLogEntry(
             ActivityLogEvent.TargetSelected(
                 targetName = selected.target.name,
@@ -131,8 +133,17 @@ class WolViewModel(
         _uiState.update { state ->
             val nextLogs = state.logs + logEntry
             autoCleared = nextLogs.size >= MAX_LOG_ENTRIES
+            val clearedStatus = if ((state.status is WakeStatus.Success) ||
+                (state.status is WakeStatus.ServerOnline) ||
+                (state.status is WakeStatus.Error)
+            ) {
+                WakeStatus.Idle
+            } else {
+                state.status
+            }
             state.copy(
                 selectedTargetId = targetId,
+                status = clearedStatus,
                 logs = if (autoCleared) emptyList() else nextLogs,
             )
         }
@@ -183,12 +194,22 @@ class WolViewModel(
     }
 
     fun openAddTarget() {
-        _uiState.update { it.copy(editorState = TargetEditorState.forNewTarget()) }
+        _uiState.update { state ->
+            state.copy(
+                editorState = TargetEditorState.forNewTarget().withSharedEndpointWarning(state.targets),
+            )
+        }
     }
 
     fun openEditTarget(targetId: String = _uiState.value.selectedTarget?.id.orEmpty()) {
-        val target = _uiState.value.targets.firstOrNull { it.id == targetId } ?: return
-        _uiState.update { it.copy(editorState = TargetEditorState.forExistingTarget(target)) }
+        val state = _uiState.value
+        val target = state.targets.firstOrNull { it.id == targetId } ?: return
+        _uiState.update {
+            it.copy(
+                editorState = TargetEditorState.forExistingTarget(target)
+                    .withSharedEndpointWarning(it.targets),
+            )
+        }
     }
 
     fun requestCloseEditor() {
@@ -240,13 +261,14 @@ class WolViewModel(
 
     fun onEditorServerIpChanged(value: String) = updateEditor {
         it.copy(serverIpInput = value, isServerIpInvalid = !WolValidator.isValidIpv4(value))
+            .withSharedEndpointWarning()
     }
 
     fun onEditorProbePortChanged(value: String) = updateEditor {
         it.copy(
             probePortInput = value,
             isProbePortInvalid = WolValidator.parseValidPort(value) == null,
-        )
+        ).withSharedEndpointWarning()
     }
 
     fun onEditorTimeoutSecondsChanged(value: String) = updateEditor {
@@ -264,7 +286,7 @@ class WolViewModel(
                     mode = editor.mode,
                     existingPort = editor.port,
                     baseline = editor,
-                ),
+                ).withSharedEndpointWarning(state.targets),
             )
         }
     }
@@ -383,6 +405,7 @@ class WolViewModel(
         val targetToDelete = _uiState.value.targets.firstOrNull { it.id == targetId } ?: return
 
         hasUserMutatedStore = true
+        lastWakeAttemptMsByTarget.remove(targetId)
         probeJobs.remove(targetId)?.cancel()
 
         val logEntry = createLogEntry(
@@ -460,25 +483,25 @@ class WolViewModel(
             return
         }
 
-        // Rate-limit: at most one Magic Packet per MIN_WAKE_INTERVAL to prevent accidental LAN spam
+        // Rate-limit: at most one Magic Packet per target per MIN_WAKE_INTERVAL to prevent LAN spam
         val nowMs = elapsedMsProvider()
-        val lastAttemptMs = lastWakeAttemptAtMs
+        val lastAttemptMs = lastWakeAttemptMsByTarget[selected.id]
         if ((lastAttemptMs != null) &&
             ((nowMs - lastAttemptMs) < MIN_WAKE_INTERVAL.inWholeMilliseconds)
         ) {
             return
         }
-        lastWakeAttemptAtMs = nowMs
+        lastWakeAttemptMsByTarget[selected.id] = nowMs
 
         hasUserMutatedStore = true
-        statusTimeoutJob?.cancel()
-        statusTimeoutJob = null
-        probeJobs.remove(selected.id)?.cancel()
+        cancelAllStatusAndProbes()
 
         _uiState.update { state ->
+            val cleanedProbes = state.probeStatuses
+                .filterValues { it !is ServerProbeStatus.Probing } - selected.id
             state.copy(
                 status = WakeStatus.Sending,
-                probeStatuses = state.probeStatuses - selected.id,
+                probeStatuses = cleanedProbes,
             )
         }
 
@@ -500,7 +523,12 @@ class WolViewModel(
                     )
                     var storeToPersist: TargetStore? = null
                     var autoCleared = false
+                    var targetStillExists = false
                     _uiState.update { state ->
+                        targetStillExists = state.targets.any { it.id == selected.id }
+                        if (!targetStillExists) {
+                            return@update state.copy(status = WakeStatus.Idle)
+                        }
                         val reorderedTargets = state.targets.moveToTopById(selected.id)
                         val nextLogs = state.logs + logEntry
                         autoCleared = nextLogs.size >= MAX_LOG_ENTRIES
@@ -511,10 +539,12 @@ class WolViewModel(
                             status = WakeStatus.Success(
                                 macAddress = wolTarget.macAddress,
                                 formattedTime = timestamp,
+                                targetName = wolTarget.name,
                             ),
                             logs = if (autoCleared) emptyList() else nextLogs,
                         )
                     }
+                    if (!targetStillExists) return@launch
                     persistLogEntry(logEntry, autoCleared)
                     storeToPersist?.let { prefsRepo.saveStore(it) }
                     scheduleStatusTimeout()
@@ -555,6 +585,7 @@ class WolViewModel(
 
     fun resetDefaults() {
         hasUserMutatedStore = true
+        lastWakeAttemptMsByTarget.clear()
         cancelAllStatusAndProbes()
         viewModelScope.launch {
             val defaultStore = prefsRepo.resetToDefault()
@@ -666,6 +697,7 @@ class WolViewModel(
                 reached
             } == true
 
+            if (!isActive) return@launch
             val elapsedMs = (elapsedMsProvider() - wakeStartedAtMs).coerceAtLeast(0L)
             if (online) {
                 val onlineLog = createLogEntry(
@@ -677,18 +709,32 @@ class WolViewModel(
                     ),
                 )
                 var autoCleared = false
+                var updatedSelectedStatus = false
                 _uiState.update { state ->
+                    if (state.targets.none { it.id == targetId }) {
+                        return@update state
+                    }
                     val nextLogs = state.logs + onlineLog
                     autoCleared = nextLogs.size >= MAX_LOG_ENTRIES
+                    val isSelected = state.selectedTarget?.id == targetId
+                    if (isSelected) {
+                        updatedSelectedStatus = true
+                    }
                     state.copy(
                         probeStatuses = state.probeStatuses +
                             (targetId to ServerProbeStatus.Online(config.serverIp, config.probePort)),
-                        status = WakeStatus.ServerOnline(config.serverIp, config.probePort),
+                        status = if (isSelected) {
+                            WakeStatus.ServerOnline(config.serverIp, config.probePort, targetName)
+                        } else {
+                            state.status
+                        },
                         logs = if (autoCleared) emptyList() else nextLogs,
                     )
                 }
                 persistLogEntry(onlineLog, autoCleared)
-                scheduleStatusTimeout()
+                if (updatedSelectedStatus) {
+                    scheduleStatusTimeout()
+                }
             } else {
                 val timeoutLog = createLogEntry(
                     ActivityLogEvent.BootVerificationTimedOut(
@@ -700,6 +746,9 @@ class WolViewModel(
                 )
                 var autoCleared = false
                 _uiState.update { state ->
+                    if (state.targets.none { it.id == targetId }) {
+                        return@update state
+                    }
                     val nextLogs = state.logs + timeoutLog
                     autoCleared = nextLogs.size >= MAX_LOG_ENTRIES
                     state.copy(
@@ -781,6 +830,22 @@ class WolViewModel(
             val editor = state.editorState ?: return@update state
             state.copy(editorState = transform(editor))
         }
+    }
+
+    private fun TargetEditorState.withSharedEndpointWarning(
+        targets: List<SavedTarget> = _uiState.value.targets,
+    ): TargetEditorState {
+        val editingId = (mode as? TargetEditorMode.Edit)?.targetId
+        val trimmedIp = serverIpInput.trim()
+        val parsedPort = WolValidator.parseValidPort(probePortInput)
+        val sharesEndpoint = trimmedIp.isNotEmpty() &&
+            (parsedPort != null) &&
+            targets.any { existing ->
+                (existing.id != editingId) &&
+                    (existing.bootConfig.serverIp.trim() == trimmedIp) &&
+                    (existing.bootConfig.probePort == parsedPort)
+            }
+        return copy(hasSharedProbeEndpointWarning = sharesEndpoint)
     }
 
     private fun mapError(err: Throwable): WakeError = when (err) {

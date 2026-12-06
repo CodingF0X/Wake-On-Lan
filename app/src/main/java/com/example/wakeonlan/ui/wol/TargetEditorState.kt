@@ -26,6 +26,7 @@ data class TargetEditorState(
     val isProbePortInvalid: Boolean = false,
     val isTimeoutInvalid: Boolean = false,
     val isDuplicateError: Boolean = false,
+    val hasSharedProbeEndpointWarning: Boolean = false,
     val showAllErrors: Boolean = false,
     val showDiscardDialog: Boolean = false,
     val showDeleteDialog: Boolean = false,

@@ -349,6 +349,22 @@ private fun BootVerificationCard(
                     labelRes = R.string.chip_timeout_90s,
                 ) { onTimeoutSecondsChanged("90") }
             }
+
+            val parsedPort = state.probePortInput.trim().toIntOrNull()
+            if (state.hasSharedProbeEndpointWarning &&
+                state.serverIpInput.isNotBlank() &&
+                (parsedPort != null)
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.warning_shared_probe_endpoint,
+                        state.serverIpInput.trim(),
+                        parsedPort,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WarningAmber,
+                )
+            }
         }
     }
 }

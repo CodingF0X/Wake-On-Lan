@@ -205,16 +205,34 @@ private fun WolHomeScreen(
 
     val acknowledgementMessage = when (val status = state.status) {
         WakeStatus.Idle, WakeStatus.Sending -> null
-        is WakeStatus.Success -> stringResource(
-            R.string.status_sent_format,
-            status.macAddress,
-            status.formattedTime,
-        )
-        is WakeStatus.ServerOnline -> stringResource(
-            R.string.status_server_online_format,
-            status.serverIp,
-            status.port,
-        )
+        is WakeStatus.Success -> if (status.targetName.isNotBlank()) {
+            stringResource(
+                R.string.status_sent_named_format,
+                status.targetName,
+                status.macAddress,
+                status.formattedTime,
+            )
+        } else {
+            stringResource(
+                R.string.status_sent_format,
+                status.macAddress,
+                status.formattedTime,
+            )
+        }
+        is WakeStatus.ServerOnline -> if (status.targetName.isNotBlank()) {
+            stringResource(
+                R.string.status_server_online_named_format,
+                status.targetName,
+                status.serverIp,
+                status.port,
+            )
+        } else {
+            stringResource(
+                R.string.status_server_online_format,
+                status.serverIp,
+                status.port,
+            )
+        }
         is WakeStatus.Error -> stringResource(status.error.toMessageRes())
     }
 

@@ -350,7 +350,7 @@ class WolViewModelTest {
             assertEquals(listOf("immich-1", SavedTarget.DEFAULT_ID), viewModel.uiState.value.targets.map { it.id })
             assertEquals(listOf("immich-1", SavedTarget.DEFAULT_ID), prefs.savedStore.targets.map { it.id })
             assertEquals(
-                WakeStatus.Success("AA:BB:CC:DD:EE:FF", "09:05:03"),
+                WakeStatus.Success("AA:BB:CC:DD:EE:FF", "09:05:03", "Immich Server"),
                 viewModel.uiState.value.status,
             )
             assertEquals(1, probe.attempts)
@@ -381,7 +381,7 @@ class WolViewModelTest {
                 viewModel.uiState.value.probeStatusFor("immich-1"),
             )
             assertEquals(
-                WakeStatus.ServerOnline("192.168.10.100", 2283),
+                WakeStatus.ServerOnline("192.168.10.100", 2283, "Immich Server"),
                 viewModel.uiState.value.status,
             )
 
@@ -482,6 +482,158 @@ class WolViewModelTest {
             viewModel.wakeServer()
             runCurrent()
             assertEquals(2, wol.sendCount)
+        }
+
+    @Test
+    fun `wakeServer wakes and probes only the selected target when another target is online`() =
+        runTest(testDispatcher) {
+            val onlineServer = SavedTarget(
+                id = "real-server",
+                target = WolTarget(
+                    name = "Real Server",
+                    macAddress = "98:28:A6:4B:8E:FD",
+                    broadcastIp = "192.168.1.255",
+                ),
+                bootConfig = BootVerificationConfig("192.168.1.100", 22, 60),
+            )
+            val testFakeTarget = SavedTarget(
+                id = "fake-target",
+                target = WolTarget(
+                    name = "Fake Test Target",
+                    macAddress = "DE:AD:BE:EF:00:01",
+                    broadcastIp = "192.168.1.255",
+                ),
+                bootConfig = BootVerificationConfig("192.168.1.222", 22, 60),
+            )
+            val prefs = FakeTargetRepository(
+                initialStore = TargetStore(
+                    targets = listOf(onlineServer, testFakeTarget),
+                    selectedTargetId = "real-server",
+                ),
+            )
+            val wol = FakeWolRepository()
+            val probe = EndpointAwareProbeRepository(
+                onlineEndpoints = setOf("192.168.1.100" to 22),
+            )
+            val viewModel = WolViewModel(
+                prefsRepo = prefs,
+                wolRepo = wol,
+                probeRepo = probe,
+                nowProvider = { LocalTime.of(13, 15, 0) },
+                elapsedMsProvider = { testScheduler.currentTime },
+            )
+            runCurrent()
+
+            // Wake real server -> immediately Online
+            viewModel.wakeServer()
+            runCurrent()
+            assertEquals(
+                ServerProbeStatus.Online("192.168.1.100", 22),
+                viewModel.uiState.value.probeStatusFor("real-server"),
+            )
+            assertEquals(
+                WakeStatus.ServerOnline("192.168.1.100", 22, "Real Server"),
+                viewModel.uiState.value.status,
+            )
+
+            // Immediately select the second target (even within 2s of waking the first target)
+            viewModel.selectTarget("fake-target")
+            runCurrent()
+            // Switching targets must clear the previous target's status banner
+            assertEquals(WakeStatus.Idle, viewModel.uiState.value.status)
+
+            // Wake the second target immediately -> must NOT be blocked by first target's cooldown
+            // and must NOT confuse endpoints or status with the first target
+            viewModel.wakeServer()
+            runCurrent()
+            assertEquals(testFakeTarget.target, wol.lastSentTarget)
+            assertEquals(2, wol.sendCount)
+            assertEquals(
+                ServerProbeStatus.Probing("192.168.1.222", 22),
+                viewModel.uiState.value.probeStatusFor("fake-target"),
+            )
+            assertEquals(
+                ServerProbeStatus.Online("192.168.1.100", 22),
+                viewModel.uiState.value.probeStatusFor("real-server"),
+            )
+            assertEquals(
+                WakeStatus.Success("DE:AD:BE:EF:00:01", "13:15:00", "Fake Test Target"),
+                viewModel.uiState.value.status,
+            )
+            assertEquals("192.168.1.222" to 22, probe.lastProbedEndpoint)
+        }
+
+    @Test
+    fun `wakeServer cancels prior target active probe so only selected target is verified`() =
+        runTest(testDispatcher) {
+            val first = SavedTarget(
+                id = "t1",
+                target = WolTarget(name = "Server One", macAddress = "00:11:22:33:44:55"),
+                bootConfig = BootVerificationConfig("192.168.1.10", 22, 60),
+            )
+            val second = SavedTarget(
+                id = "t2",
+                target = WolTarget(name = "Server Two", macAddress = "AA:BB:CC:DD:EE:FF"),
+                bootConfig = BootVerificationConfig("192.168.1.20", 2283, 60),
+            )
+            val prefs = FakeTargetRepository(
+                initialStore = TargetStore(listOf(first, second), selectedTargetId = "t1"),
+            )
+            val probe = EndpointAwareProbeRepository(
+                onlineEndpoints = setOf("192.168.1.10" to 22),
+                succeedAfterAttempt = 2,
+            )
+            val viewModel = WolViewModel(
+                prefsRepo = prefs,
+                wolRepo = FakeWolRepository(),
+                probeRepo = probe,
+                nowProvider = { LocalTime.of(13, 15, 0) },
+                elapsedMsProvider = { testScheduler.currentTime },
+            )
+            runCurrent()
+
+            // Start waking Server One (currently Probing)
+            viewModel.wakeServer()
+            runCurrent()
+            assertTrue(viewModel.uiState.value.probeStatusFor("t1") is ServerProbeStatus.Probing)
+
+            // Switch to Server Two and click Wake Server
+            viewModel.selectTarget("t2")
+            viewModel.wakeServer()
+            runCurrent()
+
+            // Server One's unfinished probe must be cancelled & cleared back to Idle
+            assertEquals(ServerProbeStatus.Idle, viewModel.uiState.value.probeStatusFor("t1"))
+            assertEquals(
+                ServerProbeStatus.Probing("192.168.1.20", 2283),
+                viewModel.uiState.value.probeStatusFor("t2"),
+            )
+
+            // Advance time: only Server Two is probed (Server One must never flip to Online)
+            advanceTimeBy(6.seconds)
+            runCurrent()
+            assertEquals(ServerProbeStatus.Idle, viewModel.uiState.value.probeStatusFor("t1"))
+            assertTrue(probe.probedEndpoints.drop(1).all { it == ("192.168.1.20" to 2283) })
+        }
+
+    @Test
+    fun `editor flags shared probe endpoint warning when server IP and port match another target`() =
+        runTest(testDispatcher) {
+            val viewModel = WolViewModel(
+                prefsRepo = FakeTargetRepository(),
+                wolRepo = FakeWolRepository(),
+                probeRepo = FakeServerProbeRepository(),
+            )
+            runCurrent()
+
+            viewModel.openAddTarget()
+            viewModel.onEditorMacChanged("AA:BB:CC:DD:EE:FF")
+            viewModel.onEditorServerIpChanged(BootVerificationConfig.DEFAULT_SERVER_IP)
+            assertTrue(viewModel.uiState.value.editorState!!.hasSharedProbeEndpointWarning)
+
+            // Changing to a distinct IP clears the warning
+            viewModel.onEditorServerIpChanged("192.168.1.200")
+            assertFalse(viewModel.uiState.value.editorState!!.hasSharedProbeEndpointWarning)
         }
 
     @Test
@@ -891,6 +1043,26 @@ class WolViewModelTest {
         ): Boolean {
             attempts++
             return attempts >= succeedOnAttempt
+        }
+    }
+
+    private class EndpointAwareProbeRepository(
+        private val onlineEndpoints: Set<Pair<String, Int>>,
+        private val succeedAfterAttempt: Int = 1,
+    ) : ServerProbeRepository {
+        val probedEndpoints = mutableListOf<Pair<String, Int>>()
+        val lastProbedEndpoint: Pair<String, Int>?
+            get() = probedEndpoints.lastOrNull()
+
+        override suspend fun isPortOpen(
+            ip: String,
+            port: Int,
+            connectTimeoutMs: Int,
+        ): Boolean {
+            val endpoint = ip to port
+            probedEndpoints.add(endpoint)
+            val endpointAttempts = probedEndpoints.count { it == endpoint }
+            return (endpoint in onlineEndpoints) && (endpointAttempts >= succeedAfterAttempt)
         }
     }
 }
