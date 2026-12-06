@@ -100,20 +100,20 @@ data class TargetEditorState(
             baseline: TargetEditorState? = null,
         ): TargetEditorState = TargetEditorState(
             mode = mode,
-            nameInput = WolTarget.DEFAULT_NAME,
-            macInput = WolTarget.DEFAULT_MAC,
+            nameInput = "",
+            macInput = "",
             ipInput = WolTarget.DEFAULT_BROADCAST_IP,
             port = existingPort,
             serverIpInput = BootVerificationConfig.DEFAULT_SERVER_IP,
             probePortInput = BootVerificationConfig.DEFAULT_PROBE_PORT.toString(),
             timeoutSecondsInput = BootVerificationConfig.DEFAULT_TIMEOUT_SECONDS.toString(),
-            initialName = baseline?.initialName ?: WolTarget.DEFAULT_NAME,
-            initialMac = baseline?.initialMac ?: WolTarget.DEFAULT_MAC,
+            initialName = baseline?.initialName ?: "",
+            initialMac = baseline?.initialMac ?: "",
             initialIp = baseline?.initialIp ?: WolTarget.DEFAULT_BROADCAST_IP,
             initialServerIp = baseline?.initialServerIp ?: BootVerificationConfig.DEFAULT_SERVER_IP,
             initialProbePort = baseline?.initialProbePort ?: BootVerificationConfig.DEFAULT_PROBE_PORT.toString(),
             initialTimeoutSeconds = baseline?.initialTimeoutSeconds
                 ?: BootVerificationConfig.DEFAULT_TIMEOUT_SECONDS.toString(),
-        ).validated(showAllErrors = true)
+        ).validated(showAllErrors = false)
     }
 }

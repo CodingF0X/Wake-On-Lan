@@ -26,10 +26,11 @@
     <string name="section_target_config">Target Configuration</string>
     <string name="section_boot_verification">Boot Verification</string>
     <string name="label_device_name">Device Label</string>
-    <string name="placeholder_device_name">e.g. Ubuntu Home Server</string>
+    <string name="placeholder_device_name">e.g. Home Server</string>
     <string name="label_mac_address">Ethernet MAC Address</string>
-    <string name="placeholder_mac_address">e.g. 98:28:A6:4B:8E:FD</string>
+    <string name="placeholder_mac_address">e.g. 02:4A:9F:3C:7E:11</string>
     <string name="label_broadcast_ip">Broadcast IP</string>
+    <string name="placeholder_broadcast_ip">e.g. 192.168.10.255</string>
     <string name="label_server_ip">Server IP</string>
     <string name="placeholder_server_ip">e.g. 192.168.1.100</string>
     <string name="label_health_check_port">Health-Check Port</string>

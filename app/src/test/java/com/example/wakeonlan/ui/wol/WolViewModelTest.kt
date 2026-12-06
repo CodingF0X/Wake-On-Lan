@@ -68,7 +68,7 @@ class WolViewModelTest {
         )
         val prefs = FakeTargetRepository(
             initialStore = TargetStore(
-                targets = listOf(SavedTarget(), secondary),
+                targets = listOf(SAMPLE_TARGET, secondary),
                 selectedTargetId = "nas-1",
             ),
         )
@@ -165,6 +165,29 @@ class WolViewModelTest {
     }
 
     @Test
+    fun `openAddTarget leaves MAC empty and pre-fills broadcast IP while preserving boot verification defaults`() =
+        runTest(testDispatcher) {
+            val viewModel = WolViewModel(
+                prefsRepo = FakeTargetRepository(initialStore = TargetStore()),
+                wolRepo = FakeWolRepository(),
+                probeRepo = FakeServerProbeRepository(),
+            )
+            runCurrent()
+
+            assertTrue(viewModel.uiState.value.targets.isEmpty())
+
+            viewModel.openAddTarget()
+            val editor = viewModel.uiState.value.editorState!!
+            assertEquals("", editor.nameInput)
+            assertEquals("", editor.macInput)
+            assertEquals(WolTarget.DEFAULT_BROADCAST_IP, editor.ipInput)
+            assertEquals("", editor.serverIpInput)
+            assertEquals(BootVerificationConfig.DEFAULT_PROBE_PORT.toString(), editor.probePortInput)
+            assertEquals(BootVerificationConfig.DEFAULT_TIMEOUT_SECONDS.toString(), editor.timeoutSecondsInput)
+            assertFalse(editor.isFormValid)
+        }
+
+    @Test
     fun `saveTarget refuses duplicate MAC on add and clears error when MAC changes`() =
         runTest(testDispatcher) {
             val prefs = FakeTargetRepository()
@@ -173,8 +196,8 @@ class WolViewModelTest {
 
             viewModel.openAddTarget()
             viewModel.onEditorNameChanged("Duplicate Server")
-            viewModel.onEditorMacChanged(WolTarget.DEFAULT_MAC.lowercase().replace(":", "-"))
-            viewModel.onEditorIpChanged("192.168.1.255")
+            viewModel.onEditorMacChanged(TEST_MAC.lowercase().replace(":", "-"))
+            viewModel.onEditorIpChanged(TEST_BROADCAST_IP)
             viewModel.onEditorServerIpChanged("192.168.1.100")
             viewModel.saveTarget()
             runCurrent()
@@ -202,11 +225,12 @@ class WolViewModelTest {
                 target = WolTarget(
                     name = "NAS",
                     macAddress = "11:22:33:44:55:66",
+                    broadcastIp = TEST_BROADCAST_IP,
                 ),
             )
             val prefs = FakeTargetRepository(
                 initialStore = TargetStore(
-                    targets = listOf(SavedTarget(), second),
+                    targets = listOf(SAMPLE_TARGET, second),
                     selectedTargetId = "second",
                 ),
             )
@@ -214,7 +238,7 @@ class WolViewModelTest {
             runCurrent()
 
             viewModel.openEditTarget("second")
-            viewModel.onEditorMacChanged(WolTarget.DEFAULT_MAC)
+            viewModel.onEditorMacChanged(TEST_MAC)
             viewModel.saveTarget()
             runCurrent()
 
@@ -262,7 +286,7 @@ class WolViewModelTest {
 
             viewModel.discardEditorChanges()
             assertNull(viewModel.uiState.value.editorState)
-            assertEquals(WolTarget.DEFAULT_NAME, viewModel.uiState.value.selectedTarget?.target?.name)
+            assertEquals(SAMPLE_TARGET.target.name, viewModel.uiState.value.selectedTarget?.target?.name)
         }
 
     @Test
@@ -274,7 +298,7 @@ class WolViewModelTest {
         viewModel.onEditorNameChanged("Temp Name")
         assertTrue(viewModel.uiState.value.editorState!!.hasUnsavedChanges)
 
-        viewModel.onEditorNameChanged(WolTarget.DEFAULT_NAME)
+        viewModel.onEditorNameChanged(SAMPLE_TARGET.target.name)
         assertFalse(viewModel.uiState.value.editorState!!.hasUnsavedChanges)
 
         viewModel.requestCloseEditor()
@@ -284,8 +308,22 @@ class WolViewModelTest {
     @Test
     fun `edit target moves edited target to top of list and persists new order`() =
         runTest(testDispatcher) {
-            val first = SavedTarget(id = "first", target = WolTarget(name = "First", macAddress = "00:11:22:33:44:55"))
-            val second = SavedTarget(id = "second", target = WolTarget(name = "Second", macAddress = "AA:BB:CC:DD:EE:FF"))
+            val first = SavedTarget(
+                id = "first",
+                target = WolTarget(
+                    name = "First",
+                    macAddress = "00:11:22:33:44:55",
+                    broadcastIp = TEST_BROADCAST_IP,
+                ),
+            )
+            val second = SavedTarget(
+                id = "second",
+                target = WolTarget(
+                    name = "Second",
+                    macAddress = "AA:BB:CC:DD:EE:FF",
+                    broadcastIp = TEST_BROADCAST_IP,
+                ),
+            )
             val prefs = FakeTargetRepository(
                 initialStore = TargetStore(
                     targets = listOf(first, second),
@@ -324,7 +362,7 @@ class WolViewModelTest {
             )
             val prefs = FakeTargetRepository(
                 initialStore = TargetStore(
-                    targets = listOf(SavedTarget(), secondTarget),
+                    targets = listOf(SAMPLE_TARGET, secondTarget),
                     selectedTargetId = SavedTarget.DEFAULT_ID,
                 ),
             )
@@ -491,8 +529,8 @@ class WolViewModelTest {
                 id = "real-server",
                 target = WolTarget(
                     name = "Real Server",
-                    macAddress = "98:28:A6:4B:8E:FD",
-                    broadcastIp = "192.168.1.255",
+                    macAddress = TEST_MAC,
+                    broadcastIp = TEST_BROADCAST_IP,
                 ),
                 bootConfig = BootVerificationConfig("192.168.1.100", 22, 60),
             )
@@ -501,7 +539,7 @@ class WolViewModelTest {
                 target = WolTarget(
                     name = "Fake Test Target",
                     macAddress = "DE:AD:BE:EF:00:01",
-                    broadcastIp = "192.168.1.255",
+                    broadcastIp = TEST_BROADCAST_IP,
                 ),
                 bootConfig = BootVerificationConfig("192.168.1.222", 22, 60),
             )
@@ -568,12 +606,20 @@ class WolViewModelTest {
         runTest(testDispatcher) {
             val first = SavedTarget(
                 id = "t1",
-                target = WolTarget(name = "Server One", macAddress = "00:11:22:33:44:55"),
+                target = WolTarget(
+                    name = "Server One",
+                    macAddress = "00:11:22:33:44:55",
+                    broadcastIp = TEST_BROADCAST_IP,
+                ),
                 bootConfig = BootVerificationConfig("192.168.1.10", 22, 60),
             )
             val second = SavedTarget(
                 id = "t2",
-                target = WolTarget(name = "Server Two", macAddress = "AA:BB:CC:DD:EE:FF"),
+                target = WolTarget(
+                    name = "Server Two",
+                    macAddress = "AA:BB:CC:DD:EE:FF",
+                    broadcastIp = TEST_BROADCAST_IP,
+                ),
                 bootConfig = BootVerificationConfig("192.168.1.20", 2283, 60),
             )
             val prefs = FakeTargetRepository(
@@ -698,11 +744,15 @@ class WolViewModelTest {
     fun `deleteTarget removes target and falls back to remaining selection`() = runTest(testDispatcher) {
         val second = SavedTarget(
             id = "second",
-            target = WolTarget(name = "Backup NAS"),
+            target = WolTarget(
+                name = "Backup NAS",
+                macAddress = "AA:BB:CC:DD:EE:FF",
+                broadcastIp = TEST_BROADCAST_IP,
+            ),
         )
         val prefs = FakeTargetRepository(
             initialStore = TargetStore(
-                targets = listOf(SavedTarget(), second),
+                targets = listOf(SAMPLE_TARGET, second),
                 selectedTargetId = "second",
             ),
         )
@@ -778,10 +828,19 @@ class WolViewModelTest {
     }
 
     @Test
-    fun `resetDefaults restores default store and clears probe statuses`() = runTest(testDispatcher) {
+    fun `resetDefaults clears store to empty targets and clears probe statuses`() = runTest(testDispatcher) {
         val prefs = FakeTargetRepository(
             initialStore = TargetStore(
-                targets = listOf(SavedTarget(id = "custom", target = WolTarget(name = "Custom"))),
+                targets = listOf(
+                    SavedTarget(
+                        id = "custom",
+                        target = WolTarget(
+                            name = "Custom",
+                            macAddress = TEST_MAC,
+                            broadcastIp = TEST_BROADCAST_IP,
+                        ),
+                    ),
+                ),
                 selectedTargetId = "custom",
             ),
         )
@@ -792,18 +851,27 @@ class WolViewModelTest {
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
-        assertEquals(1, state.targets.size)
-        assertEquals(SavedTarget.DEFAULT_ID, state.selectedTargetId)
-        assertEquals(WolTarget.DEFAULT_NAME, state.selectedTarget?.target?.name)
+        assertTrue(state.targets.isEmpty())
+        assertEquals("", state.selectedTargetId)
+        assertNull(state.selectedTarget)
         assertTrue(state.probeStatuses.isEmpty())
     }
 
     @Test
     fun `moveTarget and finishTargetReorder reorder devices, persist store, and record log`() =
         runTest(testDispatcher) {
-            val first = SavedTarget(id = "t1", target = WolTarget(name = "One", macAddress = "00:11:22:33:44:55"))
-            val second = SavedTarget(id = "t2", target = WolTarget(name = "Two", macAddress = "AA:BB:CC:DD:EE:FF"))
-            val third = SavedTarget(id = "t3", target = WolTarget(name = "Three", macAddress = "11:22:33:44:55:66"))
+            val first = SavedTarget(
+                id = "t1",
+                target = WolTarget(name = "One", macAddress = "00:11:22:33:44:55", broadcastIp = TEST_BROADCAST_IP),
+            )
+            val second = SavedTarget(
+                id = "t2",
+                target = WolTarget(name = "Two", macAddress = "AA:BB:CC:DD:EE:FF", broadcastIp = TEST_BROADCAST_IP),
+            )
+            val third = SavedTarget(
+                id = "t3",
+                target = WolTarget(name = "Three", macAddress = "11:22:33:44:55:66", broadcastIp = TEST_BROADCAST_IP),
+            )
             val prefs = FakeTargetRepository(
                 initialStore = TargetStore(
                     targets = listOf(first, second, third),
@@ -861,8 +929,8 @@ class WolViewModelTest {
 
             assertEquals("23:10:00", logs[0].timestamp)
             val packetSent = logs[0].event as ActivityLogEvent.MagicPacketSent
-            assertEquals(WolTarget.DEFAULT_MAC, packetSent.macAddress)
-            assertEquals(WolTarget.DEFAULT_BROADCAST_IP, packetSent.broadcastIp)
+            assertEquals(TEST_MAC, packetSent.macAddress)
+            assertEquals(TEST_BROADCAST_IP, packetSent.broadcastIp)
 
             assertTrue(logs[1].event is ActivityLogEvent.BootVerificationStarted)
 
@@ -1001,7 +1069,10 @@ class WolViewModelTest {
     }
 
     private class FakeTargetRepository(
-        initialStore: TargetStore = TargetStore(),
+        initialStore: TargetStore = TargetStore(
+            targets = listOf(SAMPLE_TARGET),
+            selectedTargetId = SAMPLE_TARGET.id,
+        ),
     ) : TargetRepository {
         var savedStore: TargetStore = initialStore
 
@@ -1064,5 +1135,18 @@ class WolViewModelTest {
             val endpointAttempts = probedEndpoints.count { it == endpoint }
             return (endpoint in onlineEndpoints) && (endpointAttempts >= succeedAfterAttempt)
         }
+    }
+
+    private companion object {
+        const val TEST_MAC = "02:4A:9F:3C:7E:11"
+        const val TEST_BROADCAST_IP = "192.168.10.255"
+        val SAMPLE_TARGET = SavedTarget(
+            id = SavedTarget.DEFAULT_ID,
+            target = WolTarget(
+                name = "Home Server",
+                macAddress = TEST_MAC,
+                broadcastIp = TEST_BROADCAST_IP,
+            ),
+        )
     }
 }

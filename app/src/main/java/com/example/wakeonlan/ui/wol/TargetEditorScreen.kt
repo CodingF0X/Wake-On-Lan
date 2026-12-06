@@ -257,6 +257,7 @@ private fun TargetConfigCard(
                 value = state.ipInput,
                 onValueChange = onIpChanged,
                 labelRes = R.string.label_broadcast_ip,
+                placeholderRes = R.string.placeholder_broadcast_ip,
                 isError = state.showIpError,
                 errorRes = R.string.error_invalid_ip,
                 keyboardOptions = NumberKeyboardOptions,

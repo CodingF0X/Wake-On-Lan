@@ -11,17 +11,17 @@ class WolValidatorTest {
 
     @Test
     fun `isValidMac accepts colon and hyphen separated hex pairs`() {
-        assertTrue(WolValidator.isValidMac("98:28:A6:4B:8E:FD"))
-        assertTrue(WolValidator.isValidMac("98-28-a6-4b-8e-fd"))
+        assertTrue(WolValidator.isValidMac("02:4A:9F:3C:7E:11"))
+        assertTrue(WolValidator.isValidMac("02-4a-9f-3c-7e-11"))
         assertTrue(WolValidator.isValidMac(" 00:11:22:33:44:55 "))
     }
 
     @Test
     fun `isValidMac rejects malformed addresses`() {
         assertFalse(WolValidator.isValidMac(""))
-        assertFalse(WolValidator.isValidMac("98:28:A6:4B:8E"))
-        assertFalse(WolValidator.isValidMac("98:28:A6:4B:8E:FD:00"))
-        assertFalse(WolValidator.isValidMac("98:28:G6:4B:8E:FD"))
+        assertFalse(WolValidator.isValidMac("02:4A:9F:3C:7E"))
+        assertFalse(WolValidator.isValidMac("02:4A:9F:3C:7E:11:00"))
+        assertFalse(WolValidator.isValidMac("02:4A:G6:3C:7E:11"))
     }
 
     @Test
@@ -33,21 +33,21 @@ class WolValidatorTest {
     fun `parseMacBytes parses colon and hyphen MACs without error`() {
         assertArrayEquals(
             byteArrayOf(
-                0x98.toByte(),
-                0x28.toByte(),
-                0xA6.toByte(),
-                0x4B.toByte(),
-                0x8E.toByte(),
-                0xFD.toByte(),
+                0x02.toByte(),
+                0x4A.toByte(),
+                0x9F.toByte(),
+                0x3C.toByte(),
+                0x7E.toByte(),
+                0x11.toByte(),
             ),
-            WolValidator.parseMacBytes(" 98-28-a6-4b-8e-fd "),
+            WolValidator.parseMacBytes(" 02-4a-9f-3c-7e-11 "),
         )
         assertNull(WolValidator.parseMacBytes("invalid"))
     }
 
     @Test
     fun `isValidIpv4 accepts valid IPv4 and rejects 0_0_0_0 or out-of-range octets`() {
-        assertTrue(WolValidator.isValidIpv4("192.168.1.255"))
+        assertTrue(WolValidator.isValidIpv4("192.168.10.255"))
         assertTrue(WolValidator.isValidIpv4("255.255.255.255"))
         assertTrue(WolValidator.isValidIpv4(" 10.0.0.1 "))
 
@@ -59,9 +59,9 @@ class WolValidatorTest {
 
     @Test
     fun `parseIpv4Bytes returns 4 unsigned octets for valid IPv4`() {
-        val bytes = WolValidator.parseIpv4Bytes("192.168.1.255")
+        val bytes = WolValidator.parseIpv4Bytes("192.168.10.255")
         assertArrayEquals(
-            byteArrayOf(192.toByte(), 168.toByte(), 1.toByte(), 255.toByte()),
+            byteArrayOf(192.toByte(), 168.toByte(), 10.toByte(), 255.toByte()),
             bytes,
         )
         assertNull(WolValidator.parseIpv4Bytes("0.0.0.0"))

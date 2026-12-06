@@ -7,8 +7,8 @@ import com.example.wakeonlan.domain.TargetStore
 import com.example.wakeonlan.domain.WakeStatus
 
 data class WolUiState(
-    val targets: List<SavedTarget> = listOf(SavedTarget()),
-    val selectedTargetId: String = SavedTarget.DEFAULT_ID,
+    val targets: List<SavedTarget> = emptyList(),
+    val selectedTargetId: String = "",
     val probeStatuses: Map<String, ServerProbeStatus> = emptyMap(),
     val status: WakeStatus = WakeStatus.Idle,
     val editorState: TargetEditorState? = null,

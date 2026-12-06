@@ -34,9 +34,9 @@ class TargetPreferencesRepository(
 
             val rawJson = prefs.getString(KEY_TARGETS_JSON, null)
             val targets = if (rawJson != null) {
-                parseTargetsJson(rawJson) ?: listOf(SavedTarget())
+                parseTargetsJson(rawJson) ?: emptyList()
             } else {
-                listOf(loadLegacyTarget())
+                listOfNotNull(loadLegacyTargetIfPresent())
             }
 
             val savedSelectedId = prefs.getString(KEY_SELECTED_ID, null)
@@ -71,12 +71,14 @@ class TargetPreferencesRepository(
         return defaultStore
     }
 
-    private fun loadLegacyTarget(): SavedTarget {
+    private fun loadLegacyTargetIfPresent(): SavedTarget? {
+        if (!prefs.contains(KEY_MAC) && !prefs.contains(KEY_IP)) {
+            return null
+        }
         val target = WolTarget(
             name = prefs.getString(KEY_NAME, WolTarget.DEFAULT_NAME) ?: WolTarget.DEFAULT_NAME,
-            macAddress = prefs.getString(KEY_MAC, WolTarget.DEFAULT_MAC) ?: WolTarget.DEFAULT_MAC,
-            broadcastIp = prefs.getString(KEY_IP, WolTarget.DEFAULT_BROADCAST_IP)
-                ?: WolTarget.DEFAULT_BROADCAST_IP,
+            macAddress = prefs.getString(KEY_MAC, "").orEmpty(),
+            broadcastIp = prefs.getString(KEY_IP, "").orEmpty(),
             port = prefs.getInt(KEY_PORT, WolTarget.DEFAULT_PORT),
         )
         val bootConfig = BootVerificationConfig(
