@@ -218,6 +218,37 @@ class WolViewModelTest {
         }
 
     @Test
+    fun `onEditorMacChanged formats pasted unformatted and hyphenated MACs and clears duplicate error`() =
+        runTest(testDispatcher) {
+            val prefs = FakeTargetRepository()
+            val viewModel = WolViewModel(prefs, FakeWolRepository(), FakeServerProbeRepository())
+            runCurrent()
+
+            viewModel.openAddTarget()
+            viewModel.onEditorNameChanged("Workstation")
+            // Trigger duplicate error first
+            viewModel.onEditorMacChanged(TEST_MAC)
+            viewModel.onEditorIpChanged(TEST_BROADCAST_IP)
+            viewModel.onEditorServerIpChanged("192.168.10.200")
+            viewModel.saveTarget()
+            runCurrent()
+            assertTrue(viewModel.uiState.value.editorState!!.isDuplicateError)
+
+            // Pasting raw hex MAC formats it, validates it, and clears duplicate error
+            viewModel.onEditorMacChanged("aabbccddeeff")
+            val editorAfterRaw = viewModel.uiState.value.editorState!!
+            assertEquals("AA:BB:CC:DD:EE:FF", editorAfterRaw.macInput)
+            assertFalse(editorAfterRaw.isMacInvalid)
+            assertFalse(editorAfterRaw.isDuplicateError)
+
+            // Pasting dot-separated Cisco-style MAC also normalizes cleanly
+            viewModel.onEditorMacChanged("1122.3344.5566")
+            val editorAfterDots = viewModel.uiState.value.editorState!!
+            assertEquals("11:22:33:44:55:66", editorAfterDots.macInput)
+            assertFalse(editorAfterDots.isMacInvalid)
+        }
+
+    @Test
     fun `saveTarget refuses editing target MAC to match another existing target`() =
         runTest(testDispatcher) {
             val second = SavedTarget(

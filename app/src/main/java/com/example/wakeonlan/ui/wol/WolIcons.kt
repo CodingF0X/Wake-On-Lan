@@ -401,6 +401,57 @@ fun LogsGlyph(
     )
 }
 
+@Composable
+fun PasteGlyph(
+    tint: Color,
+    description: String?,
+    modifier: Modifier = Modifier,
+    size: Dp = 20.dp,
+) {
+    Spacer(
+        modifier = modifier
+            .size(size)
+            .iconDescription(description)
+            .drawBehind {
+                val stroke = 1.8.dp.toPx()
+                val w = this.size.width
+                val h = this.size.height
+
+                // Clipboard body
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.22f, h * 0.20f),
+                    size = Size(w * 0.56f, h * 0.66f),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                    style = Stroke(width = stroke, join = StrokeJoin.Round),
+                )
+                // Clipboard top clip
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.36f, h * 0.12f),
+                    size = Size(w * 0.28f, h * 0.14f),
+                    cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+                    style = Stroke(width = stroke, join = StrokeJoin.Round),
+                )
+                // Content lines inside clipboard
+                drawLine(
+                    color = tint,
+                    start = Offset(w * 0.34f, h * 0.46f),
+                    end = Offset(w * 0.66f, h * 0.46f),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = tint,
+                    start = Offset(w * 0.34f, h * 0.64f),
+                    end = Offset(w * 0.60f, h * 0.64f),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+            },
+    )
+}
+
 private fun Modifier.iconDescription(description: String?): Modifier =
     if (description != null) {
         semantics { contentDescription = description }

@@ -94,4 +94,94 @@ class WolValidatorTest {
         assertNull(WolValidator.parseValidTimeoutSeconds(""))
         assertNull(WolValidator.parseValidTimeoutSeconds("abc"))
     }
+
+    @Test
+    fun `formatMacEdit auto-inserts colons while typing and stops after 6 octets`() {
+        val steps = listOf(
+            "0" to ("0" to 1),
+            "02" to ("02:" to 3),
+            "02:4" to ("02:4" to 4),
+            "02:4a" to ("02:4A:" to 6),
+            "02:4A:9" to ("02:4A:9" to 7),
+            "02:4A:9f" to ("02:4A:9F:" to 9),
+            "02:4A:9F:3" to ("02:4A:9F:3" to 10),
+            "02:4A:9F:3c" to ("02:4A:9F:3C:" to 12),
+            "02:4A:9F:3C:7" to ("02:4A:9F:3C:7" to 13),
+            "02:4A:9F:3C:7e" to ("02:4A:9F:3C:7E:" to 15),
+            "02:4A:9F:3C:7E:1" to ("02:4A:9F:3C:7E:1" to 16),
+            "02:4A:9F:3C:7E:11" to ("02:4A:9F:3C:7E:11" to 17),
+        )
+
+        var previous = ""
+        for ((typedSuffix, expected) in steps) {
+            val result = WolValidator.formatMacEdit(
+                previousText = previous,
+                newText = typedSuffix,
+                newCursorOffset = typedSuffix.length,
+            )
+            assertEquals(expected.first, result.text)
+            assertEquals(expected.second, result.selectionEnd)
+            previous = result.text
+        }
+
+        // Typing redundant colon or invalid character does not duplicate colons or drop trailing colon
+        val manualColon = WolValidator.formatMacEdit("02:", "02::", 4)
+        assertEquals("02:", manualColon.text)
+        assertEquals(3, manualColon.selectionEnd)
+
+        val invalidChar = WolValidator.formatMacEdit("02:", "02:g", 4)
+        assertEquals("02:", invalidChar.text)
+        assertEquals(3, invalidChar.selectionEnd)
+    }
+
+    @Test
+    fun `formatMacEdit handles backspace past auto-inserted colons`() {
+        val deleteColon = WolValidator.formatMacEdit(
+            previousText = "02:",
+            newText = "02",
+            newCursorOffset = 2,
+        )
+        assertEquals("0", deleteColon.text)
+        assertEquals(1, deleteColon.selectionEnd)
+
+        val deleteFirstDigitOfPair = WolValidator.formatMacEdit(
+            previousText = "02:4",
+            newText = "02:",
+            newCursorOffset = 3,
+        )
+        assertEquals("02", deleteFirstDigitOfPair.text)
+        assertEquals(2, deleteFirstDigitOfPair.selectionEnd)
+    }
+
+    @Test
+    fun `formatMacEdit formats pasted MAC addresses and ignores non-hex characters`() {
+        val samples = listOf(
+            "024a9f3c7e11",
+            "02-4a-9f-3c-7e-11",
+            "02:4A:9F:3C:7E:11",
+            "024a.9f3c.7e11",
+            "  02 4a 9f 3c 7e 11 extra99 ",
+        )
+
+        for (raw in samples) {
+            val formatted = WolValidator.formatMacEdit(
+                previousText = "",
+                newText = raw,
+                newCursorOffset = raw.length,
+            )
+            assertEquals("02:4A:9F:3C:7E:11", formatted.text)
+            assertEquals(17, formatted.selectionEnd)
+        }
+    }
+
+    @Test
+    fun `formatMacEdit preserves cursor on mid-string edits`() {
+        val edited = WolValidator.formatMacEdit(
+            previousText = "02:4A:9F:3C:7E:11",
+            newText = "02:BA:9F:3C:7E:11",
+            newCursorOffset = 4,
+        )
+        assertEquals("02:BA:9F:3C:7E:11", edited.text)
+        assertEquals(4, edited.selectionEnd)
+    }
 }

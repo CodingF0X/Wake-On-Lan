@@ -248,9 +248,18 @@ class WolViewModel(
     fun onEditorNameChanged(value: String) = updateEditor { it.copy(nameInput = value) }
 
     fun onEditorMacChanged(value: String) = updateEditor {
+        val formatted = if (value == it.macInput) {
+            value
+        } else {
+            WolValidator.formatMacEdit(
+                previousText = it.macInput,
+                newText = value,
+                newCursorOffset = value.length,
+            ).text
+        }
         it.copy(
-            macInput = value,
-            isMacInvalid = !WolValidator.isValidMac(value),
+            macInput = formatted,
+            isMacInvalid = !WolValidator.isValidMac(formatted),
             isDuplicateError = false,
         )
     }

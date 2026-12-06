@@ -1,5 +1,6 @@
 package com.example.wakeonlan.ui.wol
 
+import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -31,14 +32,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.example.wakeonlan.R
 import com.example.wakeonlan.domain.WolTarget
+import com.example.wakeonlan.domain.WolValidator
 import com.example.wakeonlan.ui.theme.StatusOfflineRed
 import com.example.wakeonlan.ui.theme.WarningAmber
 import com.example.wakeonlan.ui.theme.WarningAmberBg
@@ -238,18 +248,16 @@ private fun TargetConfigCard(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            ValidatedTextField(
+            MacAddressTextField(
                 value = state.macInput,
+                editorMode = state.mode,
                 onValueChange = onMacChanged,
-                labelRes = R.string.label_mac_address,
-                placeholderRes = R.string.placeholder_mac_address,
                 isError = state.showMacError || state.isDuplicateError,
                 errorRes = if (state.isDuplicateError) {
                     R.string.error_duplicate_target
                 } else {
                     R.string.error_invalid_mac
                 },
-                keyboardOptions = MacKeyboardOptions,
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -380,6 +388,98 @@ private fun PresetChip(
         selected = selected,
         onClick = onClick,
         label = { Text(stringResource(labelRes)) },
+    )
+}
+
+@Composable
+private fun MacAddressTextField(
+    value: String,
+    editorMode: TargetEditorMode,
+    onValueChange: (String) -> Unit,
+    isError: Boolean,
+    @StringRes errorRes: Int,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var fieldValue by remember(editorMode) {
+        mutableStateOf(
+            TextFieldValue(
+                text = value,
+                selection = TextRange(value.length),
+            ),
+        )
+    }
+
+    LaunchedEffect(value) {
+        if (fieldValue.text != value) {
+            fieldValue = TextFieldValue(
+                text = value,
+                selection = TextRange(value.length),
+            )
+        }
+    }
+
+    OutlinedTextField(
+        value = fieldValue,
+        onValueChange = { incoming ->
+            if (incoming.text == fieldValue.text) {
+                fieldValue = incoming
+            } else {
+                val (formattedText, selectionEnd) = WolValidator.formatMacEdit(
+                    previousText = fieldValue.text,
+                    newText = incoming.text,
+                    newCursorOffset = incoming.selection.end,
+                )
+                fieldValue = TextFieldValue(
+                    text = formattedText,
+                    selection = TextRange(selectionEnd),
+                )
+                if (formattedText != value) {
+                    onValueChange(formattedText)
+                }
+            }
+        },
+        label = { Text(stringResource(R.string.label_mac_address)) },
+        placeholder = { Text(stringResource(R.string.placeholder_mac_address)) },
+        isError = isError,
+        supportingText = if (isError) {
+            { Text(stringResource(errorRes)) }
+        } else {
+            null
+        },
+        trailingIcon = {
+            IconButton(
+                onClick = {
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    val clipText = clipboard?.primaryClip
+                        ?.takeIf { it.itemCount > 0 }
+                        ?.getItemAt(0)
+                        ?.coerceToText(context)
+                        ?.toString()
+                        .orEmpty()
+                    if (clipText.isNotBlank()) {
+                        val formatted = WolValidator.formatMacEdit(
+                            previousText = "",
+                            newText = clipText,
+                            newCursorOffset = clipText.length,
+                        )
+                        fieldValue = TextFieldValue(
+                            text = formatted.text,
+                            selection = TextRange(formatted.selectionEnd),
+                        )
+                        onValueChange(formatted.text)
+                    }
+                },
+            ) {
+                PasteGlyph(
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    description = stringResource(R.string.cd_paste_mac),
+                )
+            }
+        },
+        singleLine = true,
+        keyboardOptions = MacKeyboardOptions,
+        modifier = modifier,
     )
 }
 
